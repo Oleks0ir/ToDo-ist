@@ -1,0 +1,17 @@
+{
+    "config":{
+        "user": "user",
+        "password": "1111",
+        "email": null,
+        "jobsFilesLocation": "./.todoist/jobs",
+        "carefulDelete": true
+    },
+
+    "currentPos" : {
+        "currentJob": "default",
+        "TaskChain": ["root"],
+        "lastTaskCreated": null,
+        "actionsBuffer": [null, null, null]
+    }
+
+}

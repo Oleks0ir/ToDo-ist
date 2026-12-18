@@ -1,0 +1,5 @@
+C:/Users/Alex/Personal projects/ToDo-ist/build/CMakeFiles/todoist.dir
+C:/Users/Alex/Personal projects/ToDo-ist/build/CMakeFiles/edit_cache.dir
+C:/Users/Alex/Personal projects/ToDo-ist/build/CMakeFiles/rebuild_cache.dir
+C:/Users/Alex/Personal projects/ToDo-ist/build/_deps/nlohmann_json-build/CMakeFiles/edit_cache.dir
+C:/Users/Alex/Personal projects/ToDo-ist/build/_deps/nlohmann_json-build/CMakeFiles/rebuild_cache.dir
