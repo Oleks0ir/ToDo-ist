@@ -1,17 +1,27 @@
 {
-    "config":{
-        "user": "user",
-        "password": "1111",
+    "config": {
+        "carefulDelete": true,
         "email": null,
-        "jobsFilesLocation": "./.todoist/jobs",
-        "carefulDelete": true
+        "jobsFilesLocation": "./.todoist/jobs/",
+        "password": "1111",
+        "user": "user"
     },
-
-    "currentPos" : {
+    "currentPos": {
+        "TaskChain": [
+            "root"
+        ],
+        "actionsBuffer": [
+            {
+                "props7": 0
+            },
+            {
+                "props7": 0
+            },
+            {
+                "props6": 0
+            }
+        ],
         "currentJob": "default",
-        "TaskChain": ["root"],
-        "lastTaskCreated": null,
-        "actionsBuffer": [null, null, null]
+        "lastTaskCreated": "Task-2026-12-19-18:05:13"
     }
-
 }

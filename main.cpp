@@ -73,7 +73,7 @@ int parseCommand(const char* argv[], int &argc){
         readTask(argv, argc);//Not yet Implemented
         break;
     case 's':
-        searchTask(argv, argc);//Not yet Implemented
+        searchTask(argv, argc);
         break;
     case 'w':
         whereAmI();

@@ -12,7 +12,7 @@ void createNewTask(const char* argv[], int &argc); //Creates a new Task with nam
 void deleteTask(const char* argv[], int &argc); //Deletes a specified task at argv[2]. If none is specified - deletes current task (with confirmation) 
 void editTask(const char* argv[], int &argc); //Edits Task specified at argv[2]. If none specified - edit current task. If argv[3] is not specified as n-name/d-description(notes) - name will be edited automatically
 void giveFullExplainationOf(const char* argv[], int &argc); // Gives full explenation to the function provided by argv[2] (Refers to yapping.h for those in depth explainations)
-void linkTasks(const char* argv[], int &argc); //Links the argv[2...arc-1] tasks to the Task listed at the argv[argc] task. If only 1 is specified - argv[2] is being treated as the one that requires linking.
+void linkTasks(const char* argv[], int &argc); //Links the argv[2...argc] tasks to the Task listed at the argv[argc] task. If only 1 is specified - argv[2] is being treated as the one that requires linking.
 void move(const char* argv[], int &argc); //Changes the "currentPosition" part of config
 void readTask(const char* argv[], int &argc); //Reads and outputs the Task properties. If no name given - reads current
 std::string searchTask(const char* argv[], int &argc); //Searches for the task specified and returns adress either relative to root, or relaive to currentPos.
