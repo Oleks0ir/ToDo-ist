@@ -43,7 +43,7 @@ enum ADDITIONAL_FLAGS{ //Flags that may appear as an additional argument. Tracke
     R, //Specific for search. Relative. Output an adress relative to current position.
     G //Specific for search. Global. Output an adress of a task relative to root task. 
 };
-
+//BOO!
 struct flags{
     ADDITIONAL_FLAGS value;
     uint8_t* count;
