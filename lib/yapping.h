@@ -10,6 +10,7 @@
 
 void yapHelp();
 void yapHello();
+void yapReadTask(std::string taskName, std::string lineage);
 void yapDuck();
 
  #endif

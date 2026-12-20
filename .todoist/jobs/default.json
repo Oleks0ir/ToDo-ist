@@ -1,16 +1,44 @@
 {
-    "Task-2026-12-19-18:05:13": {
+    "Task-2026-12-19-20:48:45": {
+        "notes": "",
+        "number_of_children": 1,
+        "parent": "root",
+        "state": "c",
+        "successful_children": 1
+    },
+    "Task-2026-12-20-01:19:11": {
         "notes": "",
         "number_of_children": 0,
         "parent": "root",
         "state": "p",
         "successful_children": 0
     },
-    "root": {
+    "Task-2026-12-20-01:20:27": {
+        "notes": "",
+        "number_of_children": 0,
+        "parent": "root",
+        "state": "p",
+        "successful_children": 0
+    },
+    "father": {
+        "notes": "",
+        "number_of_children": 0,
+        "parent": "new",
+        "state": "p",
+        "successful_children": 0
+    },
+    "new": {
         "notes": "",
         "number_of_children": 1,
-        "parent": "NULL",
-        "state": "w",
+        "parent": "Task-2026-12-19-20:48:45",
+        "state": "c",
         "successful_children": 0
+    },
+    "root": {
+        "notes": "",
+        "number_of_children": 6,
+        "parent": "NULL",
+        "state": "p",
+        "successful_children": 2
     }
 }

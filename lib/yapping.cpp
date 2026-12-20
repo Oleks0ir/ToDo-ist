@@ -6,6 +6,11 @@
 
 #include "yapping.h"
 #include <iostream>
+#include <nlohmann/json.hpp>
+
+using json = nlohmann::json;
+
+extern json config, job;
 
 void yapHello(){
     printf("Hi! this is ToDoist! A free Open-Source todo list with additional functionality!\nIn ToDo-Ist you can Link your tasks! Sounds crazy, right? I know! \nStart me with '-h' function to get you started");
@@ -16,6 +21,7 @@ void yapHelp(){ // Even though you are supposed to modify the text in this file.
     printf("================HELP=========================");
     printf("\n Legend: [] - argument;  [*] - optional argument, {} List of arguments separated with a space");
     printf("\n^O - opens configs; ^N - starts a new job");
+    printf("\n Common flags: -p -Last created task; ");
     printf("\n\t -c [t-name]-> Complete: Marks a specified task as 'complete', and sends an upstream notification (If no task specified - does so to the current one)");
     printf("\n\t -d [t-name] -> Deletes the specified task without marking it as complete. If no task is specified  current task will be deleted");
     printf("\n\t -e [t-name] -[n/d]-> Edit: Edits the [-n] - name, or [-d] - description of a given task");
@@ -33,6 +39,13 @@ void yapHelp(){ // Even though you are supposed to modify the text in this file.
     printf("\n Hope it helps!");
 
 }
+
+void yapReadTask(std::string taskName, std::string lineage){
+    printf("\nTask Name: %s  | Status: %s [%i/%i]" , taskName.c_str(), job[taskName]["state"].get<std::string>().c_str(), job[taskName]["successful_children"].get<int>(), job[taskName]["number_of_children"].get<int>());
+    printf("\nLineage: %s\nParent Task: %s", lineage.c_str(), job[taskName]["parent"].get<std::string>().c_str());
+    printf("\nNotes:%s", job[taskName]["notes"].get<std::string>().c_str());
+}
+
 
 void yapDuck(){
     printf("\n                                        .-*@@@@#-.     ...           \n                                      .=@@@@@@@@@%. ......           \n                                     .*@@@@@@@@*@@*                  \n              . ..                  .=%@@@@@@@@@@@#:.   ..           \n                                    .+=#@@@@@@@@@@*-:.  .........    \n  ...................    .:=*#%%%%%#%%**@@@@@@@@+.......-.           \n                   .-+#%%#*##%%%%%%%@@@@@@@@@@@@*-.                  \n              .:=*###%%%@%%%@@@@@@@@@@@%##@@@@@@@@%+.    ........... \n           .:+%@@@@@@@*:     :=****+=-:   %@@@@@@@%%=                \n        ...-%@@@@@@@@*                    :@@@@@%@%%*.     ..........\n       :=++*#%@@@@@@@*                    .%@@@@@@@%*.      ......   \n         ...+#%%%%%%%%====--::::::::::::::=#%%%%%%%%=.               \n           .:=%%%%%%%#------:::::::::.....-%%%%%%%%*:  ...........   \n                :*#%%%#=:::....:--------::%%%%%%+=:   ..  ......     \n                    --==-:--:-+*#%%%%%#*%%%%%%%%+-:::-=-:    ..      \n                            ....-=---==+%%%%%%%%%%%*=:......         \n                                     :*#%%%%%%%%%%#-. .......        \n                       ...........   .:=#%%%%%%%%#-......            \n                     ........          -*%%%%%%#=:.                  \n                   ...         .......... ......                     \n                                .........    ....                    \n                                                                     ");
