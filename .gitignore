@@ -1,2 +1,5 @@
 lib/json/
 .todoist/config.json
+build-release/
+build-linux/
+dist/

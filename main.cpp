@@ -6,6 +6,8 @@
 #include "lib/yapping.h"
 #include "lib/functions.h"
 #include <fstream>
+#include <filesystem>
+#include <cstdlib>
 #include <nlohmann/json.hpp>
 
 
@@ -16,6 +18,22 @@ json config;
 json job;
 
 int createTask();
+
+//Data lives in ./.todoist if the current folder has one, otherwise in ~/.todoist (%USERPROFILE%\.todoist on Windows).
+//Moves into the folder that holds .todoist, so every "./.todoist/..." path keeps working. Returns false if there is no data anywhere.
+static bool goToDataFolder(){
+    if(std::filesystem::exists(".todoist/config.json")){return true;}
+#ifdef _WIN32
+    const char* home = std::getenv("USERPROFILE");
+#else
+    const char* home = std::getenv("HOME");
+#endif
+    if(home && std::filesystem::exists(std::filesystem::path(home) / ".todoist" / "config.json")){
+        std::filesystem::current_path(home);
+        return true;
+    }
+    return false;
+}
 int giveSeparationChapterIndex(const char * argv[], char sep_char);
 int parseCommand(const char* argv[]);
 /*
@@ -106,6 +124,8 @@ int main(int argc, const char * argv[]){
     
     
     if(argv[1]){
+        if(!goToDataFolder()){printf("ToDo-ist can`t find its data (.todoist folder). Run the installer, or see the README to create it by hand."); return 1;}
+
         //import config
         std::fstream config_stream("./.todoist/config.json"); 
         config = json::parse(config_stream);
@@ -123,6 +143,7 @@ int main(int argc, const char * argv[]){
         break;
     case '^':
         parseDirective(argv);
+        break;
     case 0x0F: //Same derective as ^O
         OpenInterractiveConfig();
         break;

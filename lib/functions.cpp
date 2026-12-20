@@ -9,6 +9,9 @@ to this library and only call them from the main.cpp*/
 #include <ctime>
 #include <string>
 #include <iostream>
+#include <algorithm>
+#include <filesystem>
+#include <vector>
 #include "yapping.h"
 
 
@@ -31,8 +34,9 @@ enum NEWS{
     GOOD,
     BAD,
     BORN,
-    DIED_GOOD,
-    DIED
+    BORN_GOOD,
+    DIED,
+    DIED_GOOD
 };
 
 enum ADDITIONAL_FLAGS{ //Flags that may appear as an additional argument. Tracked from argv[2] (after function declaration).
@@ -52,6 +56,7 @@ struct flags{
 
 void saveJson(std::uint8_t choose); //saves the selected JSON file rom memory to storage. use enum JSONS for referece
 void loadToBuffer(std::string action, ACTION action_type); //loads action commited to the actions buffer in config.json/currentPos/ onto position 0. The list is previously rotated to pop last element in the list ([2]). 
+void adoptChildren(std::string &ofParent, std::string &toParent);//If a parent changes, or parent gets deleted or changes name - it relinks all of its children to the specified parent name
 inline bool taskExists(std::string taskName); //checks if the task with name specified exists.
 inline void insertLast(std::string &task); //inserts LastTaskCreated from config into the text string
 inline void insertClosest(std::string &task); //inserts last Task of Current position stack from config into the text string
@@ -71,7 +76,7 @@ void saveJson(std::uint8_t choose){
     std::fstream File;
     
     if(choose == CONFIG){
-        File.open("./.todoist/config.json");
+        File.open("./.todoist/config.json", std::ios::out | std::ios::trunc);
         File << config.dump(4);
     }
     else if(choose == JOB){
@@ -186,7 +191,7 @@ void completeTask(const char* argv[], int &argc) //Marks the task in argv[2] as 
         char answer;
         scanf("%c", &answer);
         if(answer=='Y'){printf("Completing this task..."); canProceed =true;};
-    }
+    }else if(taskExists(taskName)){canProceed=true;};
 
     if (taskExists(taskName)&&canProceed)
     {
@@ -228,7 +233,13 @@ void createNewTask(const char* argv[], int &argc) //Creates a new Task with name
     if(taskExists(name)){
         printf("YES! The task with name '%s' already exists! Please choose another name", name.c_str()); //sorta solves the mentioned edgeCase but I would rather prefer a more elegant solution.
     }else{printf("No! Proceed to creating the task...");
-        job[name] = {{"parent", "root"}, //template. Planned is to add multi-parenting
+        std::string parent = "root"; //Only 4th argument will be considered as a linking one
+        if(argc >= 4){
+            parent = argv[3];
+            if(parent == "-p"){insertLast(parent);}
+            if(parent == name || !taskExists(parent)){printf("\nCan`t link to '%s', the task stays under root\n", parent.c_str()); parent = "root";}
+        }
+        job[name] = {{"parent", parent}, //template. Planned is to add multi-parenting
             {"notes", ""},
             {"state", "p"},
             {"number_of_children", 0},
@@ -236,7 +247,7 @@ void createNewTask(const char* argv[], int &argc) //Creates a new Task with name
     
         printf("Done!");
     
-        if(argc >= 4){printf("Linking task '%s' to task '%s'", argv[argc-2], argv[argc-1]); int artificial_argc = 4; linkTasks(argv, artificial_argc);}; //Only 4th argument will be consideredas a linking one
+        printf("\nTask '%s' is placed under '%s'", name.c_str(), parent.c_str()); //Linked directly: going through linkTasks counted the task twice
         
         printf("\n>>Linking step passed");
         config["currentPos"]["lastTaskCreated"] = name;
@@ -256,14 +267,128 @@ void createNewTask(const char* argv[], int &argc) //Creates a new Task with name
     //printf("\nSorry! The function '%s' is not working Right now :(", argv[1]);
 }
 
+void purge(std::string taskName){ //deletes all tasks downstream from taskName (children, grandchildren, ...). taskName itself is kept
+    std::vector<std::string> children;
+    for (auto& [name, task] : job.items()) {
+        if (task.value("parent", "") == taskName) children.push_back(name);
+    }
+
+    for (const std::string& child : children) {
+        bool wasDone = job[child].value("state", "") == "c";
+        purge(child);
+        callParents(taskName, wasDone ? DIED_GOOD : DIED);
+        job.erase(child);
+        loadToBuffer(child, TASKDELETED);
+        printf("\n>'%s' < has been deleted (subtask of %s)", child.c_str(), taskName.c_str());
+    }
+}
+
 void deleteTask(const char* argv[], int &argc) //Deletes a specified task at argv[2]. If none is specified - deletes current task (with confirmation) 
 {
-    printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
+    std::string taskName;
+    char answer = 'Y';
+
+    if(argc == 2){insertClosest(taskName);}
+    else {taskName = argv[2]; if(taskName == "-p"){insertLast(taskName);}}
+
+    printf("\nDeleting task %s", taskName.c_str());
+
+    if(!taskExists(taskName)){printf("\nTask '%s' does not exist", taskName.c_str()); return;}
+    if(taskName == "root"){printf("\nThe root task can not be deleted"); return;}
+
+    int children = job[taskName]["number_of_children"].get<int>();
+    if(children != 0){
+        printf("\nTask '%s' has children! Do you want to:\nY - delete task and all its children?  R - delete this task and relink all its children to this tasks parent?  N - cancel\n>>", taskName.c_str());
+        scanf(" %c", &answer);
+        if(answer != 'Y' && answer != 'R'){printf("\nDeletion cancelled"); return;}
+    }else if(argc == 2){
+        printf("\nDelete current task '%s'? [Y/N]>>", taskName.c_str());
+        scanf(" %c", &answer);
+        if(answer != 'Y'){printf("\nDeletion cancelled"); return;}
+    }
+
+    std::string parent = job[taskName]["parent"].get<std::string>();
+    if(children != 0 && answer == 'Y'){purge(taskName);}
+    else if(children != 0){adoptChildren(taskName, parent);}
+
+    //Read the state after purging: purge may have completed this task, and parent already counted that as a success
+    NEWS news = job[taskName]["state"].get<std::string>() == "c" ? DIED_GOOD : DIED;
+
+    callParents(parent, news); //Parent loses this task (and, if it was purged, its children were already removed from the counts)
+    job.erase(taskName);
+    loadToBuffer(taskName, TASKDELETED);
+
+    //If the deleted task was on the current position chain - step back to its closest surviving ancestor
+    std::vector<std::string> chain = config["currentPos"]["TaskChain"].get<std::vector<std::string>>();
+    auto at = std::find(chain.begin(), chain.end(), taskName);
+    if(at != chain.end()){chain.erase(at, chain.end()); config["currentPos"]["TaskChain"] = chain;}
+
+    saveJson(JOB);
+    saveJson(CONFIG);
+    printf("\nSuccess");
 }
+
+void adoptChildren(std::string &ofParent, std::string &toParent){
+    printf("\n '%s' is adopting children of '%s'", toParent.c_str(), ofParent.c_str());
+    for (auto it = job.begin(); it != job.end(); ++it) {
+    if (it.value().value("parent", "") == ofParent) {
+        printf("\n>'%s'", it.key().c_str());
+        job[it.key()]["parent"] = toParent;
+        loadToBuffer(it.key(), TASKLINKED);
+        printf(" < has been adopted by %s", toParent.c_str());
+    }
+}
+};
 
 void editTask(const char* argv[], int &argc) //Edits Task specified at argv[2]. If none specified - edit current task. If argv[3] is not specified as n-name/d-description(notes) - name will be edited automatically
 {
-    printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
+    std::string taskName, userInput;
+    uint8_t i = 1; //A counter for loops. Smallest datatype.
+    char str[512];
+
+    if(argc<4){printf("\nNot enough arguments to call edit function! Type -h for help"); return;};
+    if((std::string)argv[2]=="-p"){insertLast(taskName);}else{taskName =argv[2]; /*printf("kiki");*/};
+    if(!taskExists(taskName)){printf("Sorry, the task %s does not exist in this job", taskName.c_str()); return;};
+
+    switch (argv[3][1])
+    {
+    case 'n':
+        do{
+        if(i==0){printf("A task with the name '%s' already exists. Be creative!", userInput.c_str());}else{i=0;};
+        printf("\nCurrent name:%s \nType in a new name. No spaces, please:\n>>", taskName.c_str()); //Why have this part at all? Mostly - for confirmation, as well as to account for the use of flags such as -p, that do not preoppose user to know the taskName at hand
+        
+        scanf("%s", &str);
+        userInput = str;
+        
+        printf("\ntaskExists(%s) ", userInput.c_str());
+        printf("%b", taskExists(userInput));
+        }while(taskExists(userInput));
+
+        printf("\nNew name: '%s'", userInput.c_str());
+        job[userInput] = job[taskName]; //re-key the whole task entry under its new name, values intact
+        job.erase(taskName);
+        adoptChildren(taskName, userInput);
+        
+        break;
+    case 'd':
+        printf("\nCurrent discription:%s \nType in a new one (Limit is 256 charcters):\n>>", job[taskName]["notes"].get<std::string>().c_str()); //Why have this part at all? Mostly - for confirmation, as well as to account for the use of flags such as -p, that do not preoppose user to know the taskName at hand
+        fgets(str, 512, stdin);
+
+        userInput = str;
+        userInput.pop_back();
+
+        printf("\nNew notes: '%s'", userInput.c_str());
+        job[taskName]["notes"] = userInput;
+        
+        break;
+    default:
+        printf("\nYou can only edit name '-n' and description (notes) '-d'. Type -h for help with what you want to do");
+        break;
+    }
+
+    saveJson(JOB);
+    saveJson(CONFIG);
+    //printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
 }
 
 void giveFullExplainationOf(const char* argv[], int &argc) // Gives full explenation to the function provided by argv[2] (Refers to yapping.h for those in depth explainations)
@@ -300,12 +425,26 @@ void linkTasks(const char* argv[], int &argc) //Links the argv[2...argc] tasks t
             insertLast(parent);
             //printf("\nd6");
 
-        }else{printf("\nNo last task was created or is missing2");}
-        if (taskExists(parent) && taskExists(child)){
-        //printf("\nd7");
+        }else{if((std::string) argv[argc-1] == "-p"){printf("\nNo last task was created or is missing2"); return;} 
+                else{
+                    child = argv[i];
+                    parent = argv[argc-1];
+        };
+        }
 
-        job[child]["parent"] = parent;
-    }
+        if(child == parent){printf("Paradox detected. Abandoning the timeline ;P"); return;}
+        //printf("\nfoo: %b", taskExists(parent) && taskExists(child));
+        //printf("taskExists(%s): %b // taskExists(%s): %b", parent.c_str(), taskExists(parent), child.c_str(), taskExists(child));
+        if (taskExists(parent) && taskExists(child)){
+            uint8_t completeTask = (uint8_t) (job[child]["state"].get<std::string>() == "c");
+
+            callParents(job[child]["parent"].get<std::string>(), (enum NEWS)((uint8_t)DIED + completeTask));
+
+            
+            job[child]["parent"] = parent;
+            callParents(parent, (enum NEWS)((uint8_t)BORN + completeTask));
+        }
+
     saveJson(JOB);
     }
     }
@@ -316,11 +455,27 @@ void linkTasks(const char* argv[], int &argc) //Links the argv[2...argc] tasks t
     //printf("\nSorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
 }
 
+std::vector<std::string> chainOf(std::string taskName){ //Returns the list of task names from root down to taskName (root first)
+    std::vector<std::string> chain;
+    for (std::string cur = taskName; ; cur = job[cur]["parent"].get<std::string>()){
+        chain.insert(chain.begin(), cur);
+        if(cur == "root"){break;}
+    }
+    return chain;
+}
 
-
-void move(const char* argv[], int &argc) //Changes the "currentPosition" part of config
+void move(const char* argv[], int &argc) //Changes the "currentPosition" part of config. Moves current position to the task at argv[2] (-p for the last created task)
 {
-    printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
+    std::string taskName;
+    if(argc < 3){printf("\nPlease enter the name of the task to move to"); return;}
+
+    taskName = argv[2];
+    if(taskName == "-p"){insertLast(taskName);}
+    if(!taskExists(taskName)){printf("\nSorry, task '%s' does not exist", taskName.c_str()); return;}
+
+    config["currentPos"]["TaskChain"] = chainOf(taskName);
+    saveJson(CONFIG);
+    whereAmI();
 }
 
 void readTask(const char* argv[], int &argc) //Reads and outputs the Task properties. If no name given - reads current //TODO A pretty TGUI
@@ -347,28 +502,40 @@ std::string searchTask(std::string taskName){ //A this point we are sure that th
     }else{printf("Important! There might be some damage to job file, as the task referred to does not exist!");  return "["+taskName+"]";}
 }
 
-std::string searchTask(const char* argv[], int &argc) //Searches for the task specified and returns adress either relative to root, or relaive to currentPos.
+std::string searchTask(const char* argv[], int &argc) //Searches for the task specified and returns adress either relative to root, or relaive to currentPos (with -r flag).
 {
+    std::string taskName;
+    bool relative = false;
+    for(int i = 2; i < argc; i++){
+        if((std::string)argv[i] == "-r"){relative = true;}
+        else if(taskName.empty()){taskName = argv[i];}
+    }
+
+    if(taskName.empty()){printf("Please enter the name to search for"); return "NONE";}
+    if(!taskExists(taskName)){printf("No such task exists!"); return "NULL";}
+
+    std::vector<std::string> target = chainOf(taskName);
+    std::vector<std::string> path;
+
+    if(relative){
+        std::vector<std::string> here = config["currentPos"]["TaskChain"].get<std::vector<std::string>>();
+        size_t common = 0;
+        while(common < here.size() && common < target.size() && here[common] == target[common]){common++;}
+        for(size_t i = common; i < here.size(); i++){path.push_back("..");}
+        path.insert(path.end(), target.begin() + common, target.end());
+        if(path.empty()){path.push_back(".");}
+    }else{
+        path = target;
+    }
+
     std::string path_string;
-    try
-    {   
-        if(argc>2)
-        {if(!taskExists(argv[2])){printf("No such task exists!"); return "NULL";};
-        job.at(argv[2]);
-        printf("Task %s is found! Tracing lineage...", argv[2]);
-
-        path_string = searchTask(job.at(argv[2]).at("parent").get<std::string>());
-        printf("\n<%s>%s/" ,config["currentPos"]["currentJob"].get<std::string>().c_str() ,path_string.c_str());
-
-        return path_string;}
-        else{printf("Please enter the name to search for"); return "NONE";}
+    for(size_t i = 0; i < path.size(); i++){
+        if(i > 0){path_string += "/";}
+        path_string += path[i];
     }
-    catch(const std::exception& e)
-    {
-        printf("Error while searching: %s", e.what());
-        return "NULL";
-    }
-    //printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
+
+    printf("\n<%s>%s", config["currentPos"]["currentJob"].get<std::string>().c_str(), path_string.c_str());
+    return path_string;
 }
 
 void whereAmI() //Returns The current users position (From config->currentPosition)
@@ -390,6 +557,26 @@ void OpenInterractiveConfig(){
     printf("Sorry! You can`t control it yet...");
 }
 
-void CreateNewJob(){
-    printf("Sorry, we only have one job for now.");
+void CreateNewJob(){ //Creates a new job (an empty task tree) and switches the current position to it. The name is typed in the same way as in edit -n
+    std::string userInput, path;
+    char str[512];
+    bool firstTry = true;
+
+    do{
+        if(!firstTry){printf("A job named '%s' can`t be created: it already exists, or the name has one of / \\ : * ? \" < > |. Be creative!", userInput.c_str());}
+        firstTry = false;
+        printf("\nType in a name for the new job. No spaces, please:\n>>");
+        if(scanf("%511s", str) != 1){return;}
+        userInput = str;
+        path = config["config"]["jobsFilesLocation"].get<std::string>() + userInput + ".json";
+    }while(userInput.find_first_of("/\\:*?\"<>|") != std::string::npos || std::filesystem::exists(path));
+
+    config["currentPos"]["currentJob"] = userInput;
+    config["currentPos"]["TaskChain"] = json::array({"root"});
+    config["currentPos"]["lastTaskCreated"] = "root";
+    job = {{"root", {{"parent", "NULL"}, {"notes", ""}, {"state", "p"}, {"number_of_children", 0}, {"successful_children", 0}}}};
+
+    saveJson(JOB);
+    saveJson(CONFIG);
+    printf("\nJob '%s' created. You are now at <%s>root/", userInput.c_str(), userInput.c_str());
 }
