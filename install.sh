@@ -40,7 +40,7 @@ cmake --install build-linux --prefix "$prefix"
 if [ ! -f "$HOME/.todoist/config.json" ]; then
     mkdir -p "$HOME/.todoist/jobs"
     cp installer/data/config.json "$HOME/.todoist/config.json"
-    cp -n installer/data/jobs/default.json "$HOME/.todoist/jobs/default.json"
+    [ -f "$HOME/.todoist/jobs/default.json" ] || cp installer/data/jobs/default.json "$HOME/.todoist/jobs/default.json"
     echo "Created a fresh task list in $HOME/.todoist"
 else
     echo "Kept your existing tasks in $HOME/.todoist"
