@@ -35,8 +35,13 @@ enum NEWS{
     DIED
 };
 
-enum ADDITIONAL_FLAGS{
-    P
+enum ADDITIONAL_FLAGS{ //Flags that may appear as an additional argument. Tracked from argv[2] (after function declaration).
+    P, //Universal: Previous. Takes the last task created.
+    M, //Specific to read (for now). Move. Moves along the tree to the specified task (same as calling -m function with an argument specified).
+    N, //Specific for edit. Name. Edits the name of the task.
+    D, //Specific for edit. Disription. Edits discription (notes) property of the task.
+    R, //Specific for search. Relative. Output an adress relative to current position.
+    G //Specific for search. Global. Output an adress of a task relative to root task. 
 };
 
 struct flags{
@@ -45,13 +50,12 @@ struct flags{
     struct flags* nextflag = nullptr;
 };
 
-bool taskExists(std::string taskName);
-void saveJson(std::uint8_t choose);
-void UpdateActionsBufferWith();
+void saveJson(std::uint8_t choose); //saves the selected JSON file rom memory to storage. use enum JSONS for referece
+void loadToBuffer(std::string action, ACTION action_type); //loads action commited to the actions buffer in config.json/currentPos/ onto position 0. The list is previously rotated to pop last element in the list ([2]). 
+inline bool taskExists(std::string taskName); //checks if the task with name specified exists.
 inline void insertLast(std::string &task); //inserts LastTaskCreated from config into the text string
 inline void insertClosest(std::string &task); //inserts last Task of Current position stack from config into the text string
-void loadToBuffer(std::string action, ACTION action_type);
-struct flags* detectAdditionalFlags(const char* argv[], int &argc);
+struct flags* detectAdditionalFlags(const char* argv[], int &argc); //Reurns a pointer to the first element of a que (FIFO) of flags detected starting at the position argv[2]. 
 
 inline void insertLast(std::string &task){
     task = config["currentPos"]["lastTaskCreated"].get<std::string>();
@@ -59,7 +63,25 @@ inline void insertLast(std::string &task){
 inline void insertClosest(std::string &task){
     task = config["currentPos"]["TaskChain"].get<std::vector<std::string>>().back();
 } //inserts last Task of Current position stack from config into the text string
+inline bool taskExists(std::string taskName){
+    return (job.contains(taskName));
+}
 
+void saveJson(std::uint8_t choose){
+    std::fstream File;
+    
+    if(choose == CONFIG){
+        File.open("./.todoist/config.json");
+        File << config.dump(4);
+    }
+    else if(choose == JOB){
+        File.open(config["config"]["jobsFilesLocation"].get<std::string>()+ config["currentPos"]["currentJob"].get<std::string>()+".json",
+            std::ios::out);
+        File << job.dump(4);
+    }
+
+    File.close();
+}
 
 struct flags* detectAdditionalFlags(const char* argv[], int &argc){
     struct flags* ptr;
@@ -90,7 +112,6 @@ struct flags* detectAdditionalFlags(const char* argv[], int &argc){
     printf("\n%i additional operators were detected", *firstptr->count);
     return firstptr;
 }
-
 
 void loadToBuffer(std::string action, ACTION action_type){ //
     config["currentPos"]["actionsBuffer"][2] = config["currentPos"]["actionsBuffer"][1];
@@ -145,14 +166,14 @@ void completeTask(const char* argv[], int &argc) //Marks the task in argv[2] as 
     if (argc == 2)
     {
         //printf("\nargc=2 >> taskName ~= %s", config["currentPos"]["TaskChain"].get<std::vector<std::string>>().back().c_str());
-        taskName = config["currentPos"]["TaskChain"].get<std::vector<std::string>>().back();}
+        insertClosest(taskName);
+    }
     else {
         //printf("\nargc!=2 >> taskName ~= %s", argv[2]);
         taskName = argv[2];
         if(taskName == "-p"){
             insertLast(taskName);
-        }
-        
+        } 
     }
 
     if(taskExists(taskName)&&job[taskName]["state"].get<std::string>()=="c"){
@@ -178,22 +199,6 @@ void completeTask(const char* argv[], int &argc) //Marks the task in argv[2] as 
     saveJson(CONFIG);
     saveJson(JOB);
     
-}
-
-void saveJson(std::uint8_t choose){
-    std::fstream File;
-    
-    if(choose == CONFIG){
-        File.open("./.todoist/config.json");
-        File << config.dump(4);
-    }
-    else if(choose == JOB){
-        File.open(config["config"]["jobsFilesLocation"].get<std::string>()+ config["currentPos"]["currentJob"].get<std::string>()+".json",
-            std::ios::out);
-        File << job.dump(4);
-    }
-
-    File.close();
 }
 
 void createNewTask(const char* argv[], int &argc) //Creates a new Task with name specified in argv[2]. If name is not specified -> Assigns "Task-[DATATIME]". And links to argv[3] Task if argv[3] != NULL. Names may not contain spaces.
@@ -329,10 +334,6 @@ void readTask(const char* argv[], int &argc) //Reads and outputs the Task proper
     yapReadTask(taskName, searchTask(taskName));
     
     //printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
-}
-
-bool taskExists(std::string taskName){
-    return (job.contains(taskName));
 }
 
 std::string searchTask(std::string taskName){ //A this point we are sure that the task traces back to root- SHUSH I said we are sure T^T
