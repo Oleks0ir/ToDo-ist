@@ -12,6 +12,9 @@ to this library and only call them from the main.cpp*/
 #include <algorithm>
 #include <filesystem>
 #include <vector>
+#include <functional>
+#include <map>
+#include <set>
 #include "yapping.h"
 
 
@@ -30,14 +33,7 @@ enum ACTION{
     TASKDELETED,
 };
 
-enum NEWS{
-    GOOD,
-    BAD,
-    BORN,
-    BORN_GOOD,
-    DIED,
-    DIED_GOOD
-};
+// Tree counters and states are rebuilt by recalculateTree().
 
 enum ADDITIONAL_FLAGS{ //Flags that may appear as an additional argument. Tracked from argv[2] (after function declaration).
     P, //Universal: Previous. Takes the last task created.
@@ -55,6 +51,7 @@ struct flags{
 };
 
 void saveJson(std::uint8_t choose); //saves the selected JSON file rom memory to storage. use enum JSONS for referece
+void recalculateTree(const std::string& preserveState = ""); //Rebuilds counters and ancestor states from the current parent/child relationships.
 void loadToBuffer(std::string action, ACTION action_type); //loads action commited to the actions buffer in config.json/currentPos/ onto position 0. The list is previously rotated to pop last element in the list ([2]). 
 void adoptChildren(std::string &ofParent, std::string &toParent);//If a parent changes, or parent gets deleted or changes name - it relinks all of its children to the specified parent name
 inline bool taskExists(std::string taskName); //checks if the task with name specified exists.
@@ -63,7 +60,12 @@ inline void insertClosest(std::string &task); //inserts last Task of Current pos
 struct flags* detectAdditionalFlags(const char* argv[], int &argc); //Reurns a pointer to the first element of a que (FIFO) of flags detected starting at the position argv[2]. 
 
 inline void insertLast(std::string &task){
-    task = config["currentPos"]["lastTaskCreated"].get<std::string>();
+    task = "root";
+    if (config["currentPos"].contains("lastTaskCreated") &&
+        config["currentPos"]["lastTaskCreated"].is_string()) {
+        std::string last = config["currentPos"]["lastTaskCreated"].get<std::string>();
+        if (taskExists(last)) task = last;
+    }
 }
 inline void insertClosest(std::string &task){
     task = config["currentPos"]["TaskChain"].get<std::vector<std::string>>().back();
@@ -81,7 +83,7 @@ void saveJson(std::uint8_t choose){
     }
     else if(choose == JOB){
         File.open(config["config"]["jobsFilesLocation"].get<std::string>()+ config["currentPos"]["currentJob"].get<std::string>()+".json",
-            std::ios::out);
+            std::ios::out | std::ios::trunc);
         File << job.dump(4);
     }
 
@@ -126,37 +128,68 @@ void loadToBuffer(std::string action, ACTION action_type){ //
 
 }
 
-void callParents(std::string nameOfParent, NEWS news){ //calls parents of the task. Makes them all happy by being a successful child or dissapoints them by pending, or dying. But yk... it`s alright. They love you regardless of how they react. 
-    printf("\n>>Calling %s", nameOfParent.c_str());
-    switch (news)
-    {
-    case BORN:
-        job[nameOfParent]["number_of_children"] = job[nameOfParent]["number_of_children"].get<int>() + 1;
-        break;
-    case GOOD:
-        job[nameOfParent]["successful_children"]= job[nameOfParent]["successful_children"].get<int>() + 1;
-        break;
-    case BAD:
-        job[nameOfParent]["successful_children"]= job[nameOfParent]["successful_children"].get<int>() - 1;
-        break;
-    case DIED_GOOD:
-        job[nameOfParent]["successful_children"]= job[nameOfParent]["successful_children"].get<int>() - 1;
-    case DIED:
-        job[nameOfParent]["number_of_children"]= job[nameOfParent]["number_of_children"].get<int>() -1;
-        break;
+void recalculateTree(const std::string& preserveState){
+    if (!job.is_object()) return;
+
+    std::map<std::string, std::vector<std::string>> children;
+    for (auto it = job.begin(); it != job.end(); ++it) {
+        if (it.value().is_object() && it.value().contains("parent")) {
+            children[it.value()["parent"].get<std::string>()].push_back(it.key());
+        }
     }
 
-    if (job[nameOfParent]["number_of_children"].get<int>() == job[nameOfParent]["successful_children"].get<int>())
-    {
-        job[nameOfParent]["state"] = "c";
-       
-        if(nameOfParent!= "root"){callParents(job[nameOfParent]["parent"].get<std::string>(), GOOD);} //If all children have succeeded - that is a personal achievement, and task calls their parents first
+    // Update states bottom-up so a completed child can complete its ancestors.
+    std::set<std::string> visiting;
+    std::set<std::string> visited;
+    std::function<void(const std::string&)> updateState = [&](const std::string& name) {
+        if (visiting.count(name) || visited.count(name) || !job.contains(name)) return;
+        visiting.insert(name);
 
+        auto childIt = children.find(name);
+        if (childIt != children.end()) {
+            for (const std::string& child : childIt->second) updateState(child);
+        }
+
+        visiting.erase(name);
+        visited.insert(name);
+        childIt = children.find(name);
+        if (name != preserveState && childIt != children.end() && !childIt->second.empty()) {
+            bool allComplete = true;
+            for (const std::string& child : childIt->second) {
+                if (!job.contains(child) || job[child].value("state", "") != "c") {
+                    allComplete = false;
+                    break;
+                }
+            }
+            job[name]["state"] = allComplete ? "c" : "p";
+        }
     };
-    
 
-    if(nameOfParent!= "root"){
-        callParents(job[nameOfParent]["parent"].get<std::string>(), news);
+    for (auto it = job.begin(); it != job.end(); ++it) updateState(it.key());
+
+    // Counters describe all descendants, not just direct children.
+    for (auto it = job.begin(); it != job.end(); ++it) {
+        it.value()["number_of_children"] = 0;
+        it.value()["successful_children"] = 0;
+    }
+
+    for (auto it = job.begin(); it != job.end(); ++it) {
+        const std::string name = it.key();
+        const bool done = it.value().value("state", "") == "c";
+        std::set<std::string> path;
+        std::string current = name;
+
+        while (path.insert(current).second && job.contains(current)) {
+            if (!job[current].is_object() || !job[current].contains("parent")) break;
+            const std::string parent = job[current]["parent"].get<std::string>();
+            if (parent == "NULL" || parent == current || !job.contains(parent)) break;
+
+            job[parent]["number_of_children"] = job[parent]["number_of_children"].get<int>() + 1;
+            if (done) {
+                job[parent]["successful_children"] = job[parent]["successful_children"].get<int>() + 1;
+            }
+            current = parent;
+        }
     }
 }
 
@@ -197,9 +230,9 @@ void completeTask(const char* argv[], int &argc) //Marks the task in argv[2] as 
     {
         job[taskName]["state"] = "c";
        
-        if(taskName!= "root"){callParents(job[taskName]["parent"].get<std::string>(), GOOD);} //If all children have succeeded - that is a personal achievement, and task calls their parents first
+        recalculateTree(taskName);
 
-    }else if(!taskExists(taskName)){printf("\nSorry, task '%s' is not existant", taskName);}else{printf("\nSorry, couldn`t proceed with task completion");};
+    }else if(!taskExists(taskName)){printf("\nSorry, task '%s' does not exist", taskName.c_str());}else{printf("\nSorry, couldn`t proceed with task completion");};
     
     saveJson(CONFIG);
     saveJson(JOB);
@@ -227,12 +260,15 @@ void createNewTask(const char* argv[], int &argc) //Creates a new Task with name
         printf("\nNo name specified. Generated name: %s", name.c_str());
         
 
-    }else{name = argv[2]; printf("New Task created: %s", name.c_str());};
+    }else{name = argv[2];};
 
     printf("\n>>Checking if Task with the name '%s'already exists...", name.c_str());
     if(taskExists(name)){
-        printf("YES! The task with name '%s' already exists! Please choose another name", name.c_str()); //sorta solves the mentioned edgeCase but I would rather prefer a more elegant solution.
-    }else{printf("No! Proceed to creating the task...");
+        printf("Task '%s' already exists! Please choose another name", name.c_str());
+        return;
+    }else{
+        printf("New Task created: %s", name.c_str());
+        printf("No! Proceed to creating the task...");
         std::string parent = "root"; //Only 4th argument will be considered as a linking one
         if(argc >= 4){
             parent = argv[3];
@@ -252,7 +288,7 @@ void createNewTask(const char* argv[], int &argc) //Creates a new Task with name
         printf("\n>>Linking step passed");
         config["currentPos"]["lastTaskCreated"] = name;
         printf("\n>>LTK step passed");
-        callParents(job[name]["parent"].get<std::string>(), BORN);
+        recalculateTree();
         printf("\n>>Parents have been called");
         saveJson(JOB);
         loadToBuffer(name, TASKCREATED);
@@ -274,9 +310,7 @@ void purge(std::string taskName){ //deletes all tasks downstream from taskName (
     }
 
     for (const std::string& child : children) {
-        bool wasDone = job[child].value("state", "") == "c";
         purge(child);
-        callParents(taskName, wasDone ? DIED_GOOD : DIED);
         job.erase(child);
         loadToBuffer(child, TASKDELETED);
         printf("\n>'%s' < has been deleted (subtask of %s)", child.c_str(), taskName.c_str());
@@ -311,11 +345,15 @@ void deleteTask(const char* argv[], int &argc) //Deletes a specified task at arg
     if(children != 0 && answer == 'Y'){purge(taskName);}
     else if(children != 0){adoptChildren(taskName, parent);}
 
-    //Read the state after purging: purge may have completed this task, and parent already counted that as a success
-    NEWS news = job[taskName]["state"].get<std::string>() == "c" ? DIED_GOOD : DIED;
-
-    callParents(parent, news); //Parent loses this task (and, if it was purged, its children were already removed from the counts)
     job.erase(taskName);
+    recalculateTree();
+
+    // Keep -p pointed at a task that still exists after deletion or purge.
+    if (!config["currentPos"].contains("lastTaskCreated") ||
+        !config["currentPos"]["lastTaskCreated"].is_string() ||
+        !taskExists(config["currentPos"]["lastTaskCreated"].get<std::string>())) {
+        config["currentPos"]["lastTaskCreated"] = taskExists(parent) ? parent : "root";
+    }
     loadToBuffer(taskName, TASKDELETED);
 
     //If the deleted task was on the current position chain - step back to its closest surviving ancestor
@@ -352,7 +390,7 @@ void editTask(const char* argv[], int &argc) //Edits Task specified at argv[2]. 
 
     switch (argv[3][1])
     {
-    case 'n':
+    case 'n': {
         do{
         if(i==0){printf("A task with the name '%s' already exists. Be creative!", userInput.c_str());}else{i=0;};
         printf("\nCurrent name:%s \nType in a new name. No spaces, please:\n>>", taskName.c_str()); //Why have this part at all? Mostly - for confirmation, as well as to account for the use of flags such as -p, that do not preoppose user to know the taskName at hand
@@ -368,8 +406,18 @@ void editTask(const char* argv[], int &argc) //Edits Task specified at argv[2]. 
         job[userInput] = job[taskName]; //re-key the whole task entry under its new name, values intact
         job.erase(taskName);
         adoptChildren(taskName, userInput);
+
+        if (config["currentPos"].contains("lastTaskCreated") &&
+            config["currentPos"]["lastTaskCreated"].is_string() &&
+            config["currentPos"]["lastTaskCreated"].get<std::string>() == taskName) {
+            config["currentPos"]["lastTaskCreated"] = userInput;
+        }
+        std::vector<std::string> chain = config["currentPos"]["TaskChain"].get<std::vector<std::string>>();
+        std::replace(chain.begin(), chain.end(), taskName, userInput);
+        config["currentPos"]["TaskChain"] = chain;
         
         break;
+    }
     case 'd':
         printf("\nCurrent discription:%s \nType in a new one (Limit is 256 charcters):\n>>", job[taskName]["notes"].get<std::string>().c_str()); //Why have this part at all? Mostly - for confirmation, as well as to account for the use of flags such as -p, that do not preoppose user to know the taskName at hand
         fgets(str, 512, stdin);
@@ -386,6 +434,7 @@ void editTask(const char* argv[], int &argc) //Edits Task specified at argv[2]. 
         break;
     }
 
+    recalculateTree();
     saveJson(JOB);
     saveJson(CONFIG);
     //printf("Sorry! The function '%s' is not implemented YET! But hey! Thanks for finding my project so soon!", argv[1]);
@@ -436,13 +485,8 @@ void linkTasks(const char* argv[], int &argc) //Links the argv[2...argc] tasks t
         //printf("\nfoo: %b", taskExists(parent) && taskExists(child));
         //printf("taskExists(%s): %b // taskExists(%s): %b", parent.c_str(), taskExists(parent), child.c_str(), taskExists(child));
         if (taskExists(parent) && taskExists(child)){
-            uint8_t completeTask = (uint8_t) (job[child]["state"].get<std::string>() == "c");
-
-            callParents(job[child]["parent"].get<std::string>(), (enum NEWS)((uint8_t)DIED + completeTask));
-
-            
             job[child]["parent"] = parent;
-            callParents(parent, (enum NEWS)((uint8_t)BORN + completeTask));
+            recalculateTree();
         }
 
     saveJson(JOB);

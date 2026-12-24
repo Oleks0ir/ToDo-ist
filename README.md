@@ -122,7 +122,6 @@ ToDo-ist is young, and some corners are still under construction:
 - `^O` (interactive settings) isn't available yet. Edit `.todoist/config.json` by hand.
 - A task can only have one parent. Several parents are planned.
 - Flags are parsed per command. A single flag parser for all commands is planned.
-- After a task is deleted, `-p` can still point at it.
 
 ## License
 
